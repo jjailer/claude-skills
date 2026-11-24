@@ -112,6 +112,11 @@ mutate the production code; at least one test should fail for each realistic mut
 
 A mutation nothing catches is unprotected behaviour — or a tautological test.
 
+When you apply a mutant for real in Python, run it under `PYTHONDONTWRITEBYTECODE=1`, or `touch`
+the file after restoring it. CPython reuses a `.pyc` whose recorded source mtime (whole seconds)
+and size still match, so a same-size mutant, such as two swapped lines, restored within the same
+second keeps running, and the correct code then fails for no visible reason.
+
 ## Warning signs
 
 - Setup and assertion share an object, guaranteeing equality
