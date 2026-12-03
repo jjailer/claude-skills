@@ -1,6 +1,6 @@
 ---
 name: plan-explainer
-description: Teach the plan while you write it — an `## Explainer` appendix in the plan file that walks the relevant code and the design decisions (the roads not taken, and the named patterns behind them) with keyed, verbosely labelled Mermaid diagrams, in technical language with a plain-language gloss in parentheses. A hook renders it to a dark-mode-legible page when the plan goes up for approval; it is published as an Artifact only on request. Use in plan mode for any non-trivial plan, before calling ExitPlanMode, and when the user asks to "explain the plan", "diagram the design", or "teach me how this works".
+description: Teach the plan while you write it — an `## Explainer` appendix in the plan file that walks the relevant code and the design decisions (the roads not taken, and the named patterns behind them) with keyed, verbosely labelled Mermaid diagrams, in technical language with a plain-language gloss in parentheses. It is rendered to a dark-mode-legible page and published as a private Artifact for review before the plan goes up for approval, and the comments left on it are read back into the session; without an Artifact tool, a hook opens the page locally. Use in plan mode for any non-trivial plan, before calling ExitPlanMode, and when the user asks to "explain the plan", "diagram the design", or "teach me how this works".
 ---
 
 # plan-explainer
@@ -21,8 +21,8 @@ is two to four words in title case that name the change (`## Explainer: Crash To
 name becomes the page's and the Artifact's title; a bare `## Explainer` falls back to a trimmed
 plan heading, which reads as a sentence. The renderer takes everything from that heading to the
 next `#` or `##` heading outside a code fence, so use `###` and deeper inside it. Plan mode lets
-you write only the plan file; the hook does the rest when you call ExitPlanMode, and removes the
-old page if a re-plan drops the section.
+you write only the plan file; **Publish for review** below and the hook on ExitPlanMode take it
+from there, and the hook removes the old page if a re-plan drops the section.
 
 ## Shape
 
@@ -147,21 +147,60 @@ Reread the explainer once against this list:
 - a decision with no **Over:** or **Flip signal:**, or a pattern name or source you aren't sure of;
 - a `#` or `##` heading inside the explainer, which ends the rendered page early.
 
+## Publish for review
+
+This applies only to a plan that has an explainer; a routine plan publishes nothing. Do it before
+ExitPlanMode, when the session has a tool that publishes an Artifact from a file. With no such
+tool, skip this section: the hook opens a local page instead.
+
+`render.py` sits in the plugin's `hooks/` folder, two levels above this skill's base directory.
+
+1. Render the page into the session's scratchpad directory. The command prints the path of the
+   file to publish:
+
+   ```bash
+   python3 "<skill base directory>/../../hooks/render.py" --plan "<plan file>" --out "<scratchpad>"
+   ```
+
+2. Publish that file as a private Artifact with `icon: "diagram"`. If the plan file already has an
+   `Explainer:` link, republish to that Artifact so the link stays the same.
+3. Write the link on its own line under the plan's title, outside the explainer section:
+   `Explainer: <url>`. The plan file survives context compaction, so the link is how a later
+   turn finds the Artifact again.
+4. Record that the page went out, so the hook opens nothing:
+
+   ```bash
+   python3 "<skill base directory>/../../hooks/render.py" --plan "<plan file>" --published
+   ```
+
+5. Call ExitPlanMode.
+
+If step 1 or 2 fails or is refused, don't retry and don't run step 4: go straight to ExitPlanMode
+and say in one line that the Artifact wasn't published. The hook opens the local page, as it does
+for any page step 4 didn't record. Changed the explainer or the plan's title after step 2? Run
+steps 1, 2 and 4 again, or the hook opens the local page beside a stale Artifact.
+
+## When the plan comes back
+
+The user reviews on the Artifact and comments there. A comment they send to Claude reaches this
+session, but a session waiting at the approval prompt doesn't act on it, and a plain comment is
+never delivered. So read the threads yourself when the plan is rejected, or when the user mentions
+comments or feedback on the explainer:
+
+1. Read the Artifact's comment threads **before** revising anything. The first read returns the
+   threads the user sent to Claude. If the user says they left other comments, or the rejection
+   gives no feedback and no thread came back, call the tool the result names for the rest; it
+   asks the user first.
+2. Treat each comment as the user's feedback on the plan, anchored to the passage it sits on.
+   Feedback typed in the terminal wins where the two disagree.
+3. Revise the plan and the explainer, then repeat **Publish for review** so the same link shows
+   the new version.
+4. Reply on each thread the user sent to Claude with what changed, in a sentence, and resolve
+   the ones you addressed. Do this while still in plan mode: the reply is how the user sees on
+   the page that a comment was handled. A plain comment's thread can't be answered from the
+   session, so say in the terminal which of those you acted on.
+
 ## After approval
 
-Start the work. The page the hook opened is the explainer's one view; don't publish or open it
-again, since a second page mid-task is a distraction.
-
-## Publishing on request
-
-When the user asks for a shareable copy, publish `<plan stem>.artifact.html`, which the hook wrote
-beside the plan file:
-
-1. Copy it into the session's scratchpad directory (the Artifact tool publishes only from the
-   working directory or the scratchpad). With no scratchpad, ask before copying it into the
-   working directory, since it would land in the user's repo.
-2. Publish it with the Artifact tool: `icon: "diagram"`, and a one-sentence `description` of what
-   the plan changes. Keep it private.
-3. Give the user the link in one line.
-
-Asked again after a re-plan? Publish to the same file path, so the link stays the same.
+Start the work. Don't publish or open the page again, since a second page mid-task is a
+distraction.

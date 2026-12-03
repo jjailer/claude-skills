@@ -18,12 +18,36 @@ from there.
 | Piece | What it does |
 |---|---|
 | `plan-explainer` skill | How to write the explainer: when to skip it, its five parts (code map, flow, design decisions as small decision records with the road not taken, takeaways with a check-yourself question, glossary), verbose diagram labels and keys, and the gloss-every-term-on-first-use rule. |
-| `render.py` hook (PreToolUse on `ExitPlanMode`) | Takes the plan's `## Explainer` section, writes two pages beside the plan file, and opens one in your browser. For a plan with no explainer, it writes nothing and removes any pages an earlier version of the plan left behind. |
+| `render.py` hook (PreToolUse on `ExitPlanMode`) | Takes the plan's `## Explainer` section and writes two pages beside the plan file. It opens one in your browser unless the model already published this explainer as an Artifact. For a plan with no explainer, it writes nothing and removes any pages an earlier version of the plan left behind. |
+| `render.py --plan <file> --out <dir>` | The same renderer, run by the model before `ExitPlanMode`. It writes the Artifact page into `<dir>` for publishing. |
+| `render.py --plan <file> --published` | Run by the model once the Artifact is up. It leaves `<plan>.published`, a digest of the page, so the hook knows not to open a second one. |
 
 The two pages are `<plan>.explainer.html`, a full document for the browser, and
 `<plan>.artifact.html`, the same page as a fragment for the Artifact tool, which supplies its own
-doctype and head. That browser page is the only one you see: the model doesn't publish or reopen
-it after you approve. Ask for a shareable copy and it publishes the fragment as a private Artifact.
+doctype and head.
+
+## Reviewing on the Artifact
+
+When the session can publish Artifacts, the model publishes the explainer as a private one before
+it asks for approval, and puts the link in the plan:
+
+```markdown
+# Plan: Scheduled send
+Explainer: https://claude.ai/artifact/…
+```
+
+Comment on the page with **Send to Claude**, then reject the plan in the terminal (an empty
+rejection is enough). The model reads the comment threads, revises the plan and the explainer,
+republishes to the same link, and replies on each thread with what changed.
+
+A comment sent to Claude is delivered to the session that published the page, with all of its
+context. The session can't act on it while the approval prompt is up, which is why you reject the
+plan to hand control back. A comment left without Send to Claude still gets read, but the model
+has to ask you before it can see it.
+
+The hook opens the local page whenever the plan doesn't render to the page that was recorded as
+published: nothing was published, publishing failed, or the plan changed afterwards. So a missed
+step costs a second page, never the only one.
 
 ## Writing one
 

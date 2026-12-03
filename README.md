@@ -155,9 +155,13 @@ glossed in plain language.
 - **`plan-explainer` skill** — how to write it: a code map, the runtime flow, the design decisions
   with the road not taken and the named pattern behind each, takeaways with a check-yourself
   question, and a glossary. Skipped for routine plans.
+- **Artifact review** — where the session can publish Artifacts, the model publishes the explainer
+  as a private one before asking for approval and links it in the plan. Send a comment to Claude
+  from the page and reject the plan; the model reads it in the same session, revises, and
+  republishes to the same link.
 - **Render hook** (PreToolUse on `ExitPlanMode`) — turns the plan's `## Explainer` section into a
-  page and opens it while the approval prompt waits. Nothing opens after approval; ask, and the
-  model publishes the page as a private Artifact.
+  page and opens it while the approval prompt waits, unless that explainer was already published
+  as an Artifact.
 
 It attaches to plan mode rather than replacing it, because plan mode's read-only rule is enforced by
 the permission layer, which no skill can reproduce. Dark mode first, with every colour pair checked
@@ -177,8 +181,10 @@ Hooks execute on your machine with your permissions, so it's fair to want the li
 - **No writes to your repo.** `ruff-gate` never rewrites a file — it prints the `ruff` command that
   would. `intent-layer` only reports; the reminder and the harvest are text, not edits. `commit-gate`
   only refuses a commit or asks you about one; its state lives in memory for the session.
-  `plan-explainer` writes its two pages beside the plan file, under `~/.claude/plans/` unless your
-  `plansDirectory` setting points elsewhere, and opens one in your browser.
+  `plan-explainer` writes its two pages and a one-line `.published` marker beside the plan file,
+  under `~/.claude/plans/` unless your `plansDirectory` setting points elsewhere, and opens one
+  page in your browser when the explainer wasn't published as an Artifact. Before publishing, the
+  model writes the Artifact page into the session's scratchpad directory.
 - **It reads your session transcript.** The `intent-layer` commit hook scans this session's
   transcript under `~/.claude/projects/` to spot signs of a recurring pitfall, and keeps a small
   per-session state file under `~/.claude` so it speaks once instead of once per commit. That state

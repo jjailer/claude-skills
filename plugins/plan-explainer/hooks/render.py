@@ -12,10 +12,23 @@ locally, and `<stem>.artifact.html`, the same page as a bare fragment, because
 the Artifact publisher wraps a page in its own doctype and head. A plan with
 no explainer removes both, so a re-plan never leaves a stale page to publish.
 
-This is a renderer, never a gate: every path exits 0 or 1, never 2, so nothing
-here can hold up a plan. `PLAN_EXPLAINER_NO_OPEN=1` skips the browser.
+The hook is a renderer, never a gate: every path exits 0 or 1, never 2, so
+nothing here can hold up a plan. `PLAN_EXPLAINER_NO_OPEN=1` skips the browser.
+
+Run with arguments, it is the model's side of publishing the page for review,
+which has to happen before ExitPlanMode and so before the hook:
+
+    render.py --plan <plan file> --out <dir>    write the fragment into <dir>, print its path
+    render.py --plan <plan file> --published    record that this page went out as an Artifact
+
+`--published` leaves `<stem>.published` beside the plan, a digest of the page as
+rendered then. The hook stays quiet only while the plan still renders to that
+page, so one that was never published, or has changed since, still opens. A
+missed `--published` costs a second page; nothing here can cost the only one.
 """
 
+import argparse
+import hashlib
 import html
 import json
 import os
@@ -121,12 +134,43 @@ def output_paths(plan_file_path):
     return stem + ".explainer.html", stem + ".artifact.html"
 
 
+def marker_path(plan_file_path):
+    return os.path.splitext(plan_file_path)[0] + ".published"
+
+
+def page_digest(fragment):
+    return hashlib.sha256(fragment.encode("utf-8")).hexdigest()
+
+
+def published(plan_file_path, fragment):
+    """Whether `--published` recorded exactly this page."""
+    try:
+        with open(marker_path(plan_file_path), encoding="utf-8") as fh:
+            return fh.read().strip() == page_digest(fragment)
+    except (OSError, ValueError):  # ValueError: a marker that is not UTF-8
+        return False
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def read_plan(plan_file_path):
+    with open(plan_file_path, encoding="utf-8") as fh:
+        return fh.read()
+
+
 def write(path, text):
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
 def main():
+    if len(sys.argv) > 1:
+        return cli(sys.argv[1:])
     try:
         tool_input = json.load(sys.stdin).get("tool_input") or {}
     except (ValueError, AttributeError) as exc:
@@ -137,9 +181,8 @@ def main():
     plan = tool_input.get("plan")
     if plan is None and plan_file_path:
         try:
-            with open(plan_file_path, encoding="utf-8") as fh:
-                plan = fh.read()
-        except OSError as exc:
+            plan = read_plan(plan_file_path)
+        except (OSError, ValueError) as exc:
             print(f"plan-explainer: cannot read the plan ({exc})", file=sys.stderr)
             return 1
     if not plan or not plan_file_path:
@@ -148,11 +191,9 @@ def main():
     name, explainer = explainer_section(plan)
     if explainer is None:
         # A re-plan that dropped its explainer must not leave the old page to be published.
-        for path in output_paths(plan_file_path):
+        for path in (*output_paths(plan_file_path), marker_path(plan_file_path)):
             try:
-                os.remove(path)
-            except FileNotFoundError:
-                pass
+                remove(path)
             except OSError as exc:
                 print(f"plan-explainer: cannot remove {path} ({exc})", file=sys.stderr)
                 return 1
@@ -167,8 +208,52 @@ def main():
         print(f"plan-explainer: cannot write the explainer ({exc})", file=sys.stderr)
         return 1
 
-    if os.environ.get("PLAN_EXPLAINER_NO_OPEN") != "1":
+    if os.environ.get("PLAN_EXPLAINER_NO_OPEN") != "1" and not published(
+        plan_file_path, fragment
+    ):
         open_page(local_path)
+    return 0
+
+
+def cli(argv):
+    parser = argparse.ArgumentParser(
+        description="Render a plan's explainer for publishing, before ExitPlanMode."
+    )
+    parser.add_argument("--plan", required=True, help="the plan file")
+    step = parser.add_mutually_exclusive_group(required=True)
+    step.add_argument("--out", help="directory to write the Artifact fragment into")
+    step.add_argument(
+        "--published",
+        action="store_true",
+        help="record that the page was published, so the hook opens nothing",
+    )
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        # argparse exits 2 on a usage error, which a hook runner reads as "block".
+        return 1 if exc.code else 0
+
+    try:
+        plan = read_plan(args.plan)
+        name, explainer = explainer_section(plan)
+        if explainer is None:
+            print(
+                f"plan-explainer: no `## Explainer` section in {args.plan}",
+                file=sys.stderr,
+            )
+            return 1
+        fragment = render_fragment(plan, explainer, name)
+        if args.published:
+            write(marker_path(args.plan), page_digest(fragment) + "\n")
+            return 0
+        fragment_path = os.path.join(
+            args.out, os.path.basename(output_paths(args.plan)[1])
+        )
+        write(fragment_path, fragment)
+    except (OSError, ValueError) as exc:
+        print(f"plan-explainer: {exc}", file=sys.stderr)
+        return 1
+    print(fragment_path)
     return 0
 
 

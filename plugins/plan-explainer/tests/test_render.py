@@ -7,6 +7,7 @@ are planning in, and a crash that holds up the approval prompt.
 """
 
 import importlib.util
+import io
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.normpath(os.path.join(TESTS, "..", "hooks", "render.py"))
@@ -261,10 +263,136 @@ class Embedding(HookCase):
         self.assertEqual(json.loads(blobs[0]), HOSTILE)
 
 
+def run_cli(args, cwd):
+    return subprocess.run(
+        [sys.executable, SCRIPT, *args],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=dict(os.environ, PLAN_EXPLAINER_NO_OPEN="1"),
+        timeout=30,
+        check=False,
+    )
+
+
+class PublishHandoff(HookCase):
+    """The model renders with the CLI, publishes an Artifact, then records that it did; the
+    hook has to decide whether its own page is still wanted. Wrong either way costs a review:
+    two pages for one plan, or none because the record outlived the page it described."""
+
+    def setUp(self):
+        super().setUp()
+        self.out = os.path.join(self.tmp, "scratchpad")
+        os.makedirs(self.out)
+        self.marker = os.path.join(self.plans, "eager-bubble.published")
+
+    def write_plan(self, plan):
+        with open(self.plan_path, "w", encoding="utf-8") as fh:
+            fh.write(plan)
+
+    def render(self, plan=PLAN_WITH_EXPLAINER):
+        self.write_plan(plan)
+        return run_cli(["--plan", self.plan_path, "--out", self.out], self.repo)
+
+    def publish(self, plan=PLAN_WITH_EXPLAINER):
+        """The model's three steps, minus the publish call itself."""
+        self.render(plan)
+        return run_cli(["--plan", self.plan_path, "--published"], self.repo)
+
+    def hook_opens(self, plan, as_text=True):
+        """Whether the hook, run in-process on this plan, opens the local page."""
+        tool_input = {"planFilePath": self.plan_path}
+        if as_text:
+            tool_input["plan"] = plan
+        else:
+            self.write_plan(plan)
+        with mock.patch.object(render, "open_page") as open_page, mock.patch.object(
+            sys, "stdin", io.StringIO(json.dumps({"tool_input": tool_input}))
+        ), mock.patch.object(sys, "argv", [SCRIPT]), mock.patch.dict(os.environ):
+            os.environ.pop("PLAN_EXPLAINER_NO_OPEN", None)
+            self.assertEqual(render.main(), 0)
+        return open_page.called
+
+    def test_the_cli_writes_the_bare_fragment_into_the_out_directory_only(self):
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        fragment_path = os.path.join(self.out, "eager-bubble.artifact.html")
+        self.assertEqual(result.stdout.strip(), fragment_path)
+        with open(fragment_path, encoding="utf-8") as fh:
+            fragment = fh.read()
+        self.assertIsNone(DOCUMENT_TAG.search(fragment))
+        self.assertEqual(
+            json.loads(EMBEDDED_JSON.findall(fragment)[0]), EXPECTED_EXPLAINER
+        )
+        self.assertEqual(os.listdir(self.repo), [])
+
+    def test_the_cli_fails_loudly_on_a_plan_with_no_explainer(self):
+        for step in (["--out", self.out], ["--published"]):
+            with self.subTest(step=step[0]):
+                self.write_plan(PLAN_WITHOUT_EXPLAINER)
+                result = run_cli(["--plan", self.plan_path, *step], self.repo)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("no `## Explainer` section", result.stderr)
+                self.assertEqual(os.listdir(self.out), [])
+                self.assertFalse(os.path.exists(self.marker))
+
+    def test_the_hook_opens_the_local_page_when_nothing_was_published(self):
+        self.assertTrue(self.hook_opens(PLAN_WITH_EXPLAINER))
+
+    def test_rendering_alone_does_not_silence_the_hook(self):
+        # The publish call can fail or be refused after the render succeeded.
+        self.render()
+        self.assertTrue(self.hook_opens(PLAN_WITH_EXPLAINER))
+
+    def test_the_hook_stays_quiet_for_the_page_that_was_published(self):
+        self.assertEqual(self.publish().returncode, 0)
+        self.assertFalse(self.hook_opens(PLAN_WITH_EXPLAINER))
+
+    def test_the_hook_stays_quiet_when_it_reads_the_plan_from_the_file(self):
+        self.publish()
+        self.assertFalse(self.hook_opens(PLAN_WITH_EXPLAINER, as_text=False))
+
+    def test_a_link_line_added_outside_the_explainer_keeps_the_hook_quiet(self):
+        self.publish()
+        linked = PLAN_WITH_EXPLAINER.replace(
+            "## Context", "Explainer: https://claude.ai/artifact/x\n\n## Context"
+        )
+        self.assertFalse(self.hook_opens(linked))
+
+    def test_the_hook_opens_again_when_the_published_page_went_stale(self):
+        changes = {
+            "explainer edited": ("over a cron entry", "over a queue"),
+            "explainer renamed": ("## Explainer", "## Explainer: Send Later"),
+            "plan retitled": ("# Scheduled send:", "# Send later:"),
+        }
+        for label, (old, new) in changes.items():
+            with self.subTest(label):
+                self.publish()
+                self.assertTrue(self.hook_opens(PLAN_WITH_EXPLAINER.replace(old, new)))
+
+    def test_an_unreadable_marker_opens_the_page_instead_of_crashing(self):
+        self.publish()
+        with open(self.marker, "wb") as fh:
+            fh.write(b"\xff\xfe not utf-8")
+        self.assertTrue(self.hook_opens(PLAN_WITH_EXPLAINER))
+
+    def test_dropping_the_explainer_removes_the_marker_with_the_pages(self):
+        self.publish()
+        self.assertTrue(os.path.exists(self.marker))
+        result = self.exit_plan_mode(PLAN_WITHOUT_EXPLAINER, self.plan_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(os.listdir(self.plans), ["eager-bubble.md"])
+
+
 class NeverBlocks(HookCase):
     def test_malformed_input_does_not_block_exit_plan_mode(self):
         result = run_hook("not json", self.repo)
         self.assertNotEqual(result.returncode, 2)
+
+    def test_bad_arguments_do_not_block_exit_plan_mode(self):
+        # Arguments switch the script to its CLI, whose usage errors would otherwise exit 2.
+        result = run_cli(["--no-such-flag"], self.repo)
+        self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_a_missing_plan_file_does_not_block_exit_plan_mode(self):
         result = self.exit_plan_mode(plan_file_path=os.path.join(self.plans, "gone.md"))
