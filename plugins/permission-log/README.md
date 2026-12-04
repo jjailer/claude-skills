@@ -18,7 +18,7 @@ permission prompt is also allowed to answer it, so this one is built to have no 
 | Field | Content |
 |---|---|
 | `ts` | UTC, ISO-8601, to the second. |
-| `event` | `PermissionRequest` (you were asked) or `PermissionDenied` (auto mode blocked it without asking). |
+| `event` | `PermissionRequest` (Claude Code asked for a decision; see Known limits for when that wasn't you) or `PermissionDenied` (auto mode blocked it without asking). |
 | `permission_mode`, `session_id`, `cwd`, `tool_name` | Copied from the event; `null` when the event lacks one. |
 | `summary` | Depends on the tool, below. |
 
@@ -88,6 +88,10 @@ The first word is a rough grouping: `cd x && git push` counts as `cd`, and a lea
   `PreToolUse` hook approved silently never prompted, so it isn't logged; neither is anything under
   `dontAsk` or `bypassPermissions`. An auto-mode classifier *denial* fires `PermissionDenied`
   instead, and is logged with that `event`.
+- **A line can be a prompt another hook answered.** `PermissionRequest` fires before the prompt is
+  drawn, and every hook on it runs. When another plugin's hook approves the request, as
+  `plan-explainer` does for its publish and comment calls in plan mode, the line is still written
+  though you were never asked.
 - **It records the prompt, not your answer.** The event fires before you choose, and nothing later
   reports the choice back, so a line means "this asked", not "this was approved" or "denied".
 - **Redaction is a pattern, not a guarantee.** It catches the shapes listed above. A secret passed

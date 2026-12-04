@@ -21,6 +21,7 @@ from there.
 | `render.py` hook (PreToolUse on `ExitPlanMode`) | Takes the plan's `## Explainer` section and writes two pages beside the plan file. It opens one in your browser unless the model already published this explainer as an Artifact. For a plan with no explainer, it writes nothing and removes any pages an earlier version of the plan left behind. |
 | `render.py --plan <file> --out <dir>` | The same renderer, run by the model before `ExitPlanMode`. It writes the Artifact page into `<dir>` for publishing. |
 | `render.py --plan <file> --published` | Run by the model once the Artifact is up. It leaves `<plan>.published`, a digest of the page, so the hook knows not to open a second one. |
+| `approve.py` hook (PermissionRequest) | Answers the permission prompts the review loop would otherwise raise in plan mode: publishing the rendered page, and answering and resolving comments. See [Permission prompts in plan mode](#permission-prompts-in-plan-mode). |
 
 The two pages are `<plan>.explainer.html`, a full document for the browser, and
 `<plan>.artifact.html`, the same page as a fragment for the Artifact tool, which supplies its own
@@ -48,6 +49,47 @@ has to ask you before it can see it.
 The hook opens the local page whenever the plan doesn't render to the page that was recorded as
 published: nothing was published, publishing failed, or the plan changed afterwards. So a missed
 step costs a second page, never the only one.
+
+## Permission prompts in plan mode
+
+Plan mode asks before every call to an MCP tool that isn't read-only. An allow rule in your settings
+doesn't stop that prompt, and neither does choosing "don't ask again", which saves a rule plan mode
+then ignores ([claude-code#104446](https://github.com/anthropics/claude-code/issues/104446)).
+Without help, the review loop prompts once per publish and once per comment reply.
+
+The `approve.py` hook answers those prompts for you. It approves, in plan mode only:
+
+| Call | Approved when |
+|---|---|
+| `mcp__claude-artifacts__publish_files` | the call publishes one file, named `*.artifact.html` as `render.py` names the page; it removes nothing (no `remove`, no `mode: "replace"`); and the Artifact is new or still private to you (`shared_live` absent or `owner`) |
+| `mcp__claude-artifacts__reply_comment`, `resolve_comment` | always |
+
+Anything else gets the prompt it would have had: a publish of any other file, a republish to an
+Artifact you have shared, any other Artifact tool (`publish_version`, `edit_version`,
+`delete_artifact`), and every call outside plan mode, where your own rules and mode decide. The hook
+can grant or stay silent; it never denies.
+
+Reading comments is untouched. `read_comments` doesn't prompt. `read_all_comments` still asks, in
+every mode: that prompt is the Artifact server's consent check before the model sees comments
+nobody sent to it, not plan mode's, so the hook leaves it alone.
+
+Three things to know before relying on it:
+
+- **The comment tools are approved for any Artifact**, not only the explainer, because their calls
+  carry a slug and no file to check. In plan mode the model can reply to or resolve a thread on any
+  Artifact you can comment on without asking.
+- **The publish check is the file name.** A file called `anything.artifact.html` publishes without
+  a prompt in plan mode, whoever wrote it and whatever it holds.
+- **A republish can land on any private Artifact of yours**, not only the explainer's, and replaces
+  its page. It stays private.
+
+A `deny` rule of yours still wins over the hook: Claude Code removes a denied tool before any hook
+sees it. An `ask` rule does not. The hook answers the prompt whatever raised it, so in plan mode an
+`ask` rule on one of these five tools is approved like any other request; use `deny`, or disable
+the plugin, to keep a prompt there. This rests on behaviour Claude Code
+doesn't document: checked on 2.1.336, a `PermissionRequest` hook's "allow" is honoured in plan mode
+where an allow rule and a `PreToolUse` "allow" are not. If a later version changes that, the prompts
+come back and nothing else breaks.
 
 ## Writing one
 

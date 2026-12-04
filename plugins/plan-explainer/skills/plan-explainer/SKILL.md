@@ -163,7 +163,9 @@ tool, skip this section: the hook opens a local page instead.
    ```
 
 2. Publish that file as a private Artifact with `icon: "diagram"`. If the plan file already has an
-   `Explainer:` link, republish to that Artifact so the link stays the same.
+   `Explainer:` link, republish to that Artifact so the link stays the same. Publish it from its
+   path, alone and served as `index.html`, with no `remove` and no `mode`: that is the call the
+   plugin approves in plan mode, and any other shape stops at a permission prompt.
 3. Write the link on its own line under the plan's title, outside the explainer section:
    `Explainer: <url>`. The plan file survives context compaction, so the link is how a later
    turn finds the Artifact again.
