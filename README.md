@@ -162,9 +162,9 @@ glossed in plain language.
 - **Render hook** (PreToolUse on `ExitPlanMode`) — turns the plan's `## Explainer` section into a
   page and opens it while the approval prompt waits, unless that explainer was already published
   as an Artifact.
-- **Approve hook** (PermissionRequest) — in plan mode, approves publishing the rendered page to a
-  private Artifact, and answering and resolving Artifact comments, which plan mode would otherwise
-  prompt for on every call whatever your allow rules say. Everything else still prompts.
+- **Approve hook** (PermissionRequest, and PostToolUse on a publish) — in plan mode, approves publishing the rendered page to its
+  own private Artifact, and answering and resolving the comments on it, which plan mode would
+  otherwise prompt for on every call whatever your allow rules say. Everything else still prompts.
 
 It attaches to plan mode rather than replacing it, because plan mode's read-only rule is enforced by
 the permission layer, which no skill can reproduce. Dark mode first, with every colour pair checked
@@ -189,9 +189,12 @@ Hooks execute on your machine with your permissions, so it's fair to want the li
   page in your browser when the explainer wasn't published as an Artifact. Before publishing, the
   model writes the Artifact page into the session's scratchpad directory.
 - **One hook answers permission prompts.** `plan-explainer`'s `approve.py` approves, in plan mode
-  only, a publish of one file named `*.artifact.html` to a new or still-private Artifact that
-  removes nothing, and replies to and resolutions of comment threads on any Artifact. It never
-  denies, and it stays silent on everything else. `permission-log` watches the same event and is built so it cannot answer.
+  only, a publish of a page `render.py` wrote (matched by the digest of its contents) to a new
+  Artifact or to an explainer's own private one, and replies to and resolutions of comment threads
+  on such an Artifact. It never denies, and it stays silent on everything else. To know which
+  pages and Artifacts those are it keeps empty marker files under `~/.claude/plan-explainer/`,
+  written by `render.py` and by the same script after each publish. `permission-log` watches the
+  same event and is built so it cannot answer.
 - **It reads your session transcript.** The `intent-layer` commit hook scans this session's
   transcript under `~/.claude/projects/` to spot signs of a recurring pitfall, and keeps a small
   per-session state file under `~/.claude` so it speaks once instead of once per commit. That state
@@ -211,8 +214,10 @@ Hooks execute on your machine with your permissions, so it's fair to want the li
 - **Remove the source:** `/plugin marketplace remove jjc-claude-skills`.
 
 Uninstalling takes the hooks with it, and leaves nothing behind in your repos. The only residue is
-the per-session state files under `~/.claude`, which expire on their own, and the `permission-log`
-log, which Claude Code deletes with the plugin's data directory on uninstall.
+the per-session state files under `~/.claude`, which expire on their own, the `permission-log`
+log, which Claude Code deletes with the plugin's data directory on uninstall, and `plan-explainer`'s
+empty marker files in `~/.claude/plan-explainer/`, which nothing removes: delete that folder
+yourself.
 
 ## Credit
 

@@ -1,5 +1,5 @@
 {
-  "description": "Render a plan's Explainer section to HTML when the plan goes up for approval, and approve the explainer's own publish and comment calls in plan mode",
+  "description": "Render a plan's Explainer section to HTML when the plan goes up for approval, and approve the explainer's own publish and comment replies in plan mode",
   "hooks": {
     "PreToolUse": [
       {
@@ -16,6 +16,18 @@
     "PermissionRequest": [
       {
         "matcher": "mcp__claude-artifacts__(publish_files|reply_comment|resolve_comment)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/approve.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude-artifacts__(publish_files|publish_version|edit_version)",
         "hooks": [
           {
             "type": "command",

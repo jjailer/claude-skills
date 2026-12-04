@@ -163,12 +163,15 @@ tool, skip this section: the hook opens a local page instead.
    ```
 
 2. Publish that file as a private Artifact with `icon: "diagram"`. If the plan file already has an
-   `Explainer:` link, republish to that Artifact so the link stays the same. Publish it from its
+   `Explainer:` link, republish to that Artifact so the link stays the same, naming it by the
+   slug on the plan's `Artifact slug:` line. Publish the file step 1 printed, unchanged, from its
    path, alone and served as `index.html`, with no `remove` and no `mode`: that is the call the
-   plugin approves in plan mode, and any other shape stops at a permission prompt.
-3. Write the link on its own line under the plan's title, outside the explainer section:
-   `Explainer: <url>`. The plan file survives context compaction, so the link is how a later
-   turn finds the Artifact again.
+   plugin approves in plan mode, and any other shape, or a file edited after step 1, stops at a
+   permission prompt.
+3. Write two lines under the plan's title, outside the explainer section, from the publish
+   result: `Explainer: <url>` and `Artifact slug: <slug>`. The plan file survives context
+   compaction, so these are how a later turn finds the Artifact again: the link is for the user,
+   and the slug is what every later call names it by. The link does not contain the slug.
 4. Record that the page went out, so the hook opens nothing:
 
    ```bash
@@ -199,8 +202,9 @@ comments or feedback on the explainer:
    the new version.
 4. Reply on each thread the user sent to Claude with what changed, in a sentence, and resolve
    the ones you addressed. Do this while still in plan mode: the reply is how the user sees on
-   the page that a comment was handled. A plain comment's thread can't be answered from the
-   session, so say in the terminal which of those you acted on.
+   the page that a comment was handled. Name the Artifact by the slug on the plan's `Artifact slug:`
+   line, not by its link: the plugin approves these calls by slug. A plain comment's thread can't
+   be answered from the session, so say in the terminal which of those you acted on.
 
 ## After approval
 

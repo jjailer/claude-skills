@@ -21,6 +21,8 @@ from unittest import mock
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.normpath(os.path.join(TESTS, "..", "hooks", "render.py"))
 
+# render.py imports its sibling ledger.py, as it does when run from its own folder.
+sys.path.insert(0, os.path.dirname(SCRIPT))
 _spec = importlib.util.spec_from_file_location("render", SCRIPT)
 render = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(render)
@@ -263,13 +265,15 @@ class Embedding(HookCase):
         self.assertEqual(json.loads(blobs[0]), HOSTILE)
 
 
-def run_cli(args, cwd):
+def run_cli(args, cwd, config=None):
+    # `--out` records the page under the config directory: never the real one.
+    config = config or os.path.join(os.path.dirname(cwd), "config")
     return subprocess.run(
         [sys.executable, SCRIPT, *args],
         capture_output=True,
         text=True,
         cwd=cwd,
-        env=dict(os.environ, PLAN_EXPLAINER_NO_OPEN="1"),
+        env=dict(os.environ, PLAN_EXPLAINER_NO_OPEN="1", CLAUDE_CONFIG_DIR=config),
         timeout=30,
         check=False,
     )
@@ -325,6 +329,20 @@ class PublishHandoff(HookCase):
             json.loads(EMBEDDED_JSON.findall(fragment)[0]), EXPECTED_EXPLAINER
         )
         self.assertEqual(os.listdir(self.repo), [])
+
+    def test_a_page_that_cannot_be_recorded_is_still_written_and_named(self):
+        # The record only spares a prompt; losing it must not cost the publish.
+        blocked = os.path.join(self.tmp, "not-a-folder")
+        with open(blocked, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        self.write_plan(PLAN_WITH_EXPLAINER)
+        result = run_cli(
+            ["--plan", self.plan_path, "--out", self.out], self.repo, config=blocked
+        )
+        fragment_path = os.path.join(self.out, "eager-bubble.artifact.html")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, fragment_path))
+        self.assertTrue(os.path.isfile(fragment_path))
+        self.assertIn("not recorded", result.stderr)
 
     def test_the_cli_fails_loudly_on_a_plan_with_no_explainer(self):
         for step in (["--out", self.out], ["--published"]):

@@ -18,7 +18,8 @@ nothing here can hold up a plan. `PLAN_EXPLAINER_NO_OPEN=1` skips the browser.
 Run with arguments, it is the model's side of publishing the page for review,
 which has to happen before ExitPlanMode and so before the hook:
 
-    render.py --plan <plan file> --out <dir>    write the fragment into <dir>, print its path
+    render.py --plan <plan file> --out <dir>    write the fragment into <dir>, print its path,
+                                                and record its digest in the ledger
     render.py --plan <plan file> --published    record that this page went out as an Artifact
 
 `--published` leaves `<stem>.published` beside the plan, a digest of the page as
@@ -36,6 +37,8 @@ import re
 import subprocess
 import sys
 import webbrowser
+
+import ledger
 
 TEMPLATE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "explainer_template.html"
@@ -253,6 +256,12 @@ def cli(argv):
     except (OSError, ValueError) as exc:
         print(f"plan-explainer: {exc}", file=sys.stderr)
         return 1
+    try:
+        # What approve.py goes by when this page is published in plan mode.
+        ledger.record_page(fragment_path)
+    except OSError as exc:
+        # The page is written and can still be published; only the prompt comes back.
+        print(f"plan-explainer: page not recorded for approval: {exc}", file=sys.stderr)
     print(fragment_path)
     return 0
 
